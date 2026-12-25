@@ -169,10 +169,19 @@ function App() {
   );
   if (!data)
     return (
-      <>
+      <section style={{ maxWidth: 480, margin: "12vh auto", width: "92%" }}>
         {brand}
-        {warning}
-      </>
+        {error ? (
+          <>
+            <p style={{ lineHeight: 1.7 }}>{error}</p>
+            <button className="primary" onClick={() => location.reload()}>
+              Check again
+            </button>
+          </>
+        ) : (
+          <p>Connecting to your squad…</p>
+        )}
+      </section>
     );
   const { people, posts, me, invite, preview } = data;
   const person = (id) => people.find((p) => p.id === id);

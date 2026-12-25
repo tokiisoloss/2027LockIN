@@ -38,16 +38,24 @@ async function state(query, user) {
 function route(handler) {
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
-    if (
-      hosted &&
-      (!setup || !(process.env.POSTGRES_URL || process.env.DATABASE_URL))
-    )
-      return res
-        .status(503)
-        .json({
-          error:
-            "Connect Supabase and set the squad setup code in Vercel, then redeploy.",
+    if (hosted) {
+      const missing = [];
+      if (!process.env.POSTGRES_URL && !process.env.DATABASE_URL)
+        missing.push(
+          "Connect Supabase under Vercel Storage to provide POSTGRES_URL or DATABASE_URL.",
+        );
+      if (!setup)
+        missing.push(
+          "Add SQUAD_SETUP_CODE under Settings → Environment Variables.",
+        );
+      if (missing.length)
+        return res.status(503).json({
+          error: [
+            ...missing,
+            "Apply to Production and redeploy the latest version.",
+          ].join(" "),
         });
+    }
     try {
       const sid =
         req.headers.cookie?.match(/(?:^|; *)sid=([a-f0-9]+)/)?.[1] || "";
@@ -76,12 +84,10 @@ function route(handler) {
       res.json(result.data);
     } catch (e) {
       if (e.code || e instanceof TypeError)
-        return res
-          .status(400)
-          .json({
-            error:
-              "Could not complete request. Check your entries and database connection.",
-          });
+        return res.status(400).json({
+          error:
+            "Could not complete request. Check your entries and database connection.",
+        });
       res.status(400).json({ error: e.message });
     }
   };
