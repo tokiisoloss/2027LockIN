@@ -1,1 +1,25 @@
-{"name":"lock-in","private":true,"type":"module","scripts":{"build":"vite build","start":"node server.js","dev":"vite build && node server.js"},"engines":{"node":"24.x"},"dependencies":{"@fontsource-variable/inter":"^6.0.0","@fontsource/barlow-condensed":"^6.0.0","express":"^5.3.0","express-rate-limit":"^8.7.6","lucide-react":"^1.96.0","prettier":"^3.10.3","react":"^19.3.1","react-dom":"^19.3.1","sharp":"^0.35.6","vite":"^8.4.6"}}
+{
+  "name": "lock-in",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "start": "node server.js",
+    "dev": "vite build && node server.js"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource/barlow-condensed": "^6.0.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "lucide-react": "^1.96.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "vite": "^8.4.6"
+  }
+}

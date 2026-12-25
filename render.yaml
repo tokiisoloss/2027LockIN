@@ -8,8 +8,6 @@ services:
     startCommand: npm start
     healthCheckPath: /api/state
     envVars:
-      - key: NODE_VERSION
-        value: "24.x"
       - key: DATA_DIR
         value: /var/data
       - key: SQUAD_SETUP_CODE
