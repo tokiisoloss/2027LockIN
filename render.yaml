@@ -9,9 +9,11 @@ services:
     healthCheckPath: /api/state
     envVars:
       - key: NODE_VERSION
-        value: "24.22.3"
+        value: "24.x"
       - key: DATA_DIR
         value: /var/data
+      - key: SQUAD_SETUP_CODE
+        sync: false
       - key: SECURE_COOKIE
         value: "1"
     disk:
