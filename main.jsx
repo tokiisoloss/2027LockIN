@@ -149,8 +149,8 @@ function App() {
             open("Sign in");
           }
         }
-      } catch {
-        fail("Connection lost. Reconnect to sync.");
+      } catch (error) {
+        fail(error.message);
       }
     }
     load();
