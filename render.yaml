@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: lock-in-2027
+    runtime: node
+    plan: starter
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/state
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.3"
+      - key: DATA_DIR
+        value: /var/data
+      - key: SECURE_COOKIE
+        value: "1"
+    disk:
+      name: lock-in-storage
+      mountPath: /var/data
+      sizeGB: 1
