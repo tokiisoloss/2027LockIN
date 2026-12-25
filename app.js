@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import sharp from "sharp";
 import { check, clean, profile, day, change, topics } from "./model.js";
-import { database } from "./database.js";
+import { database, DatabaseUnavailable } from "./database.js";
 const app = express();
 export default app;
 const token = () => randomBytes(24).toString("hex");
@@ -83,6 +83,16 @@ function route(handler) {
       if (result.logout) res.clearCookie("sid");
       res.json(result.data);
     } catch (e) {
+      if (e instanceof DatabaseUnavailable) {
+        const code = e.cause?.code;
+        console.error("Database initialization or connection failed", {
+          code:
+            typeof code === "string" && /^[A-Z0-9_]+$/.test(code)
+              ? code
+              : "UNKNOWN",
+        });
+        return res.status(503).json({ error: e.message });
+      }
       if (e.code || e instanceof TypeError)
         return res.status(400).json({
           error:

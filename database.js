@@ -1,6 +1,6 @@
 import pg from "pg";
 import { mkdirSync } from "node:fs";
-const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 const hosted = Boolean(process.env.VERCEL);
 const schema = `
 CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,email TEXT UNIQUE,password TEXT,squad TEXT,profile TEXT);
@@ -9,6 +9,26 @@ CREATE TABLE IF NOT EXISTS posts(id SERIAL PRIMARY KEY,squad TEXT,uid INTEGER,to
 CREATE INDEX IF NOT EXISTS squad_posts ON posts(squad,id);
 `;
 let pool, ready, sqlite;
+export class DatabaseUnavailable extends Error {
+  constructor(error) {
+    const code = error.code;
+    let message =
+      "Vercel could not connect to Supabase. Check that the project is active and the connection uses the Supabase transaction pooler.";
+    if (code === "28P01" || code === "28000" || code === "XX000")
+      message =
+        "Supabase rejected the database connection. Check the pooler username and database password in Vercel.";
+    if (code === "42501")
+      message =
+        "The database role cannot initialize the app schema. Use the database owner’s Supabase pooler connection.";
+    if (/CERT|SELF_SIGNED|VERIFY_LEAF/.test(code || ""))
+      message =
+        "Vercel could not verify the database certificate. Check the pooler hostname and certificate trust settings.";
+    if (code === "ERR_INVALID_URL")
+      message =
+        "The database URL in Vercel is invalid. Copy the Supabase transaction pooler URI and URL-encode its password.";
+    super(message, { cause: error });
+  }
+}
 async function init() {
   if (connectionString) {
     const url = new URL(connectionString);
@@ -51,7 +71,7 @@ let localQueue = Promise.resolve();
 export async function database(write, fn) {
   await (ready ??= init().catch((error) => {
     ready = null;
-    throw error;
+    throw new DatabaseUnavailable(error);
   }));
   if (sqlite) {
     const run = localQueue.then(async () => {
@@ -69,7 +89,9 @@ export async function database(write, fn) {
     localQueue = run.catch(() => {});
     return run;
   }
-  const client = await pool.connect();
+  const client = await pool.connect().catch((error) => {
+    throw new DatabaseUnavailable(error);
+  });
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL search_path TO lockin");
