@@ -9,6 +9,8 @@ Run Node 24, npm ci and npm run dev. For production use npm run build then npm s
 3. Redeploy the latest production deployment after connecting. The first API request creates a private lockin schema and tables. No manual SQL is needed. The app stores password hashes, session tokens and compressed JPEGs in Postgres. The app caps combined photos at 300 MB. Monitor the free database and network quotas. Use separate databases for preview environments.
 4. Open /api/state in a signed-out browser. A successful connection returns null. A setup message means the Vercel environment variables are missing.
 
+If certificate verification fails, open **Database → Settings → SSL Configuration** in the Supabase project and choose **Download Certificate**. Open the downloaded certificate in a text editor and copy the full PEM text, including the BEGIN and END lines, into a Vercel **Production** environment variable named `DATABASE_CA_CERT`. Redeploy after saving. The app uses this certificate to verify the server and checks that the certificate matches the hostname in the connection URL.
+
 ## Invite your squad
 
 1. Open the HTTPS URL. Select Demo · Sign up. Create the first account using the setup code.

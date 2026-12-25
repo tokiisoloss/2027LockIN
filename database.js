@@ -21,8 +21,9 @@ export class DatabaseUnavailable extends Error {
       message =
         "The database role cannot initialize the app schema. Use the database owner’s Supabase pooler connection.";
     if (/CERT|SELF_SIGNED|VERIFY_LEAF/.test(code || ""))
-      message =
-        "Vercel could not verify the database certificate. Check the pooler hostname and certificate trust settings.";
+      message = process.env.DATABASE_CA_CERT
+        ? "Vercel could not verify the database certificate. Check that DATABASE_CA_CERT came from your Supabase project and that the connection uses its exact pooler hostname."
+        : "Vercel could not verify the database certificate. Add the certificate from Supabase Database Settings as DATABASE_CA_CERT in Vercel Production, then redeploy.";
     if (code === "ERR_INVALID_URL")
       message =
         "The database URL in Vercel is invalid. Copy the Supabase transaction pooler URI and URL-encode its password.";
@@ -34,8 +35,22 @@ async function init() {
     const url = new URL(connectionString);
     const local = ["localhost", "127.0.0.1"].includes(url.hostname);
     if (!local) url.searchParams.set("sslmode", "verify-full");
+    const ca = process.env.DATABASE_CA_CERT?.trim().replaceAll("\\n", "\n");
+    if (ca) {
+      // node-postgres replaces explicit TLS options if the URL contains SSL options.
+      for (const key of [
+        "ssl",
+        "sslmode",
+        "sslcert",
+        "sslkey",
+        "sslrootcert",
+      ]) {
+        url.searchParams.delete(key);
+      }
+    }
     pool ??= new pg.Pool({
       connectionString: url.href,
+      ssl: ca ? { ca, rejectUnauthorized: true } : undefined,
       max: 2,
       idleTimeoutMillis: 5000,
       connectionTimeoutMillis: 12000,
