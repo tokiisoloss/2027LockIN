@@ -1,25 +1,57 @@
 # Lock In 2027
 
-Run Node 24, npm ci and npm run dev. For production use npm run build then npm start. The server listens on PORT (default 3000). Local development defaults to SQLite under DATA_DIR (default data). Hosted accounts use Supabase Postgres. Demo changes stay in memory until reload.
+Shared habit and accountability app for one community. A private signup code controls enrollment in the shared group. Members track daily habits, training, and meals, post in topic feeds, and talk in Everyone chat, DMs, and friend groups.
+
+Live site: https://2027-lock-in.vercel.app
+
+Run Node 24, `npm ci`, then `npm run build` and `npm start`. The server listens on PORT (default 3000). Local development defaults to SQLite under DATA_DIR (default `data`). Hosted accounts use Supabase Postgres. Signed-out hosted users see demo data; demo edits stay in memory until reload.
 
 ## Vercel and Supabase
 
-1. [Import this GitHub repository into Vercel](https://vercel.com/new/import?s=https%3A%2F%2Fgithub.com%2Ftokiisoloss%2F2027LockIN). Choose Hobby for personal use and the Vite preset. Add a private random SQUAD_SETUP_CODE in Environment Variables. Deploy.
-2. In the Vercel project open Storage → Create Database → Supabase. Choose the Free plan, connect the database to the project and allow the integration to supply POSTGRES_URL. Alternatively set DATABASE_URL on Vercel to the Supabase transaction pooler connection URI from Connect (port 6543), using a URL-encoded password. Keep these settings server-only. Never use a VITE_ prefix for secrets.
-3. Redeploy the latest production deployment after connecting. The first API request creates a private lockin schema and tables. No manual SQL is needed. The app stores password hashes, session tokens and compressed JPEGs in Postgres. The app caps combined photos at 300 MB. Monitor the free database and network quotas. Use separate databases for preview environments.
-4. Open /api/state in a signed-out browser. A successful connection returns null. A setup message means the Vercel environment variables are missing.
+1. Deploy the Vercel project `2027-lock-in`. Keep production deploys on that project.
+2. Connect Supabase so Production has `POSTGRES_URL` or `DATABASE_URL` (transaction pooler, URL-encoded password). Keep these settings server-only. Never use a `VITE_` prefix for secrets.
+3. Redeploy after connecting. The first API request creates a private `lockin` schema and tables. Combined photos are capped at 300 MB.
+4. Open `/api/state` in a signed-out browser. A successful connection returns `null`. A setup message means the Vercel environment variables are missing.
 
-If certificate verification fails, open **Database → Settings → SSL Configuration** in the Supabase project and choose **Download Certificate**. Open the downloaded certificate in a text editor and copy the full PEM text, including the BEGIN and END lines, into a Vercel **Production** environment variable named `DATABASE_CA_CERT`. Redeploy after saving. The app uses this certificate to verify the server and checks that the certificate matches the hostname in the connection URL.
+If certificate verification fails, download the Supabase SSL certificate and set `DATABASE_CA_CERT` on Vercel Production, then redeploy.
 
-## Invite your squad
+Optional server-only variables:
 
-1. Open the HTTPS URL. Select Demo · Sign up. Create the first account using the setup code.
-2. Open Profile and privately share the squad invite code and the same URL with three friends. They use the invite code in place of the setup code. Sign in again from Profile. Use a password manager as email recovery is pending.
-3. On iPhone use Safari → Share → Add to Home Screen. On Android use Chrome → Install app or Add to Home screen.
-4. Test a gym check-in, meal photo and chat message between phones. Reload and verify each account retains its own progress.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, optional `VAPID_SUBJECT`
+- `CRON_SECRET` for the daily reminder
+- `POST_AS_USER_ID` and `DELEGATED_ACCOUNT_IDS` (comma-separated IDs for accounts you own and explicitly delegate)
+- `DAMZ_CHAT_PASSWORD` for the optional delegated chat viewer
+- `RESEND_API_KEY` and `RESET_FROM_EMAIL` so Forgot password can email a reset code
+
+## Join, recover, and delete
+
+1. Open the HTTPS URL. Create an account with a display name, email, and a password of 8 to 256 characters. On the hosted app, enter the private code set as `SQUAD_SETUP_CODE` in Production. Existing accounts can sign in as usual.
+2. Forgot password sends a reset code when Resend is configured. Locally, the recover screen shows the code. An explicitly configured operator can issue a code for an explicitly delegated account. Enter email, code, and a new password.
+3. Profile → Delete account removes the login, sessions, habits, posts, friendships, and private chat membership after the password and typing DELETE.
+4. `/api/auth` is limited to 25 requests a minute. `/api/save` is limited to 180 requests a minute.
 
 ## Daily use
 
-Tap a habit name for numeric totals and editing, or tick its box to complete. Manage schedule also lists habits on rest days. Edit changes take effect today. Daily boundaries follow signup timezone. The timer credits time on finish to the original Deep work habit scheduled in minutes. Streaks skip rest days. The bell lists yesterday's misses and recent events. The app refreshes every four seconds while open. The latest 400 shared posts are visible. Photos have a shared storage cap. All squad members can see goals, routines and shared posts.
+Today is the home screen. Default habits are Gym session, Deep work, Stick to diet, Water, Daily steps, Cardio, Read, and Sleep. Members can add, edit, schedule, and archive habits. Logging works for today, and for yesterday until 10:00 in the signup timezone. Numeric habits use steppers. Daily steps stay manual; Import steps accepts lines of `date, steps` for optional health or phone exports.
 
-The first challenge spans January through June 2027. Habits continue after June. Step entry is manual. Push alerts, automatic health imports, password recovery and account removal remain future work.
+The first challenge window is 1 January through 30 June 2027. Habits continue after that.
+
+Squad lists completion, the weekly training board, and recent posts. Training logs workouts. Meals has a private calorie log and public meal snaps. Dilemmas and Weekly review are shared feeds.
+
+## Chat and friends
+
+Chat holds Everyone, DMs, and groups. Search matches a name or chat. Friends can request, accept, decline, and remove. Groups can be renamed or left. Threads load the latest messages first, with Load earlier messages for older history. Unread counts appear on each chat. The client polls every 4 seconds, or every 1.5 seconds while a thread is open.
+
+## Notifications
+
+Members opt in per device from the bell → Activity. Alerts cover squad posts, replies, nudges, friend requests, DMs, group messages, and typing. Everyone typing alerts go to friends only, with a 3-minute cooldown. Person alerts show the member’s name.
+
+On iPhone and iPad, add Lock In to the Home Screen, open the installed app, then Enable notifications and Send test. On Android, install the app or use Chrome, then do the same.
+
+Push uses VAPID keys. Generate a pair with `node scripts/generate-vapid.mjs --force`. A daily cron at 20:00 UTC reminds members who still have open habits.
+
+## Privacy
+
+Calorie logs stay on the signed-in account. Fitness can be hidden from the leaderboard. Other members only receive today and yesterday habit logs. DM and group photos are limited to chat members. Viewing another account’s chats is read-only.
+
+Delegated controls are disabled until the operator and target accounts are configured by ID. Database setup upgrades a single existing squad in place and stops if separate squads are found.

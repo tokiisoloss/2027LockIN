@@ -3,11 +3,39 @@ import { mkdirSync } from "node:fs";
 const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 const hosted = Boolean(process.env.VERCEL);
 const schema = `
-CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,email TEXT UNIQUE,password TEXT,squad TEXT,profile TEXT);
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires BIGINT);
+CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,email TEXT UNIQUE,password TEXT,squad TEXT,profile TEXT,last_seen BIGINT DEFAULT 0,photo BYTEA);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires BIGINT,chat_unlock INTEGER DEFAULT 0,chat_view INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS posts(id SERIAL PRIMARY KEY,squad TEXT,uid INTEGER,topic TEXT,text TEXT,time BIGINT,photo BYTEA,reply INTEGER);
 CREATE INDEX IF NOT EXISTS squad_posts ON posts(squad,id);
+CREATE TABLE IF NOT EXISTS push_subscriptions(id SERIAL PRIMARY KEY,uid INTEGER,endpoint TEXT UNIQUE,p256dh TEXT,auth TEXT,created BIGINT);
+CREATE INDEX IF NOT EXISTS push_subscriptions_uid ON push_subscriptions(uid);
+CREATE TABLE IF NOT EXISTS password_resets(token TEXT PRIMARY KEY,uid INTEGER,expires BIGINT);
+CREATE TABLE IF NOT EXISTS chats(id SERIAL PRIMARY KEY,squad TEXT,name TEXT,created BIGINT,created_by INTEGER);
+CREATE TABLE IF NOT EXISTS chat_members(chat INTEGER,uid INTEGER,PRIMARY KEY(chat,uid));
+CREATE TABLE IF NOT EXISTS chat_messages(id SERIAL PRIMARY KEY,chat INTEGER,uid INTEGER,text TEXT,time BIGINT,photo BYTEA);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat,id);
+CREATE TABLE IF NOT EXISTS typing(chat INTEGER,uid INTEGER,until BIGINT,PRIMARY KEY(chat,uid));
+CREATE TABLE IF NOT EXISTS friendships(a INTEGER,b INTEGER,status TEXT,requested_by INTEGER,created BIGINT,PRIMARY KEY(a,b));
+CREATE TABLE IF NOT EXISTS typing_alerts(uid INTEGER,chat INTEGER,time BIGINT,PRIMARY KEY(uid,chat));
+CREATE TABLE IF NOT EXISTS chat_reads(uid INTEGER,chat INTEGER,last_id INTEGER,PRIMARY KEY(uid,chat));
 `;
+export const community = "lockin";
+const squadCount = `SELECT count(*) AS count FROM (
+  SELECT squad FROM users UNION SELECT squad FROM posts UNION SELECT squad FROM chats
+) AS squads`;
+function verifySingleSquad(row) {
+  if (Number(row.count) > 1) {
+    const error = new Error("This release requires one squad");
+    error.code = "MULTIPLE_SQUADS";
+    throw error;
+  }
+}
+const columns = [
+  ["sessions", "chat_unlock", "INTEGER DEFAULT 0"],
+  ["sessions", "chat_view", "INTEGER DEFAULT 0"],
+  ["users", "last_seen", "BIGINT DEFAULT 0"],
+  ["users", "photo", "BYTEA"],
+];
 let pool, ready, sqlite;
 export class DatabaseUnavailable extends Error {
   constructor(error) {
@@ -27,6 +55,9 @@ export class DatabaseUnavailable extends Error {
     if (code === "ERR_INVALID_URL")
       message =
         "The database URL in Vercel is invalid. Copy the Supabase transaction pooler URI and URL-encode its password.";
+    if (code === "MULTIPLE_SQUADS")
+      message =
+        "This release supports one squad. Existing squads have been kept separate.";
     super(message, { cause: error });
   }
 }
@@ -48,38 +79,59 @@ async function init() {
         url.searchParams.delete(key);
       }
     }
-    pool ??= new pg.Pool({
-      connectionString: url.href,
-      ssl: ca ? { ca, rejectUnauthorized: true } : undefined,
-      max: 2,
-      idleTimeoutMillis: 5000,
-      connectionTimeoutMillis: 12000,
-    });
-    // Keep credentials and media outside the schemas exposed by Supabase's REST API.
-    await pool
-      .query(
-        `BEGIN;
- SELECT pg_advisory_xact_lock(492027);
- CREATE SCHEMA IF NOT EXISTS lockin;
- REVOKE ALL ON SCHEMA lockin FROM PUBLIC;
- SET LOCAL search_path TO lockin;
- ${schema}
- COMMIT;`,
-      )
-      .catch(async (error) => {
-        await pool.end();
-        pool = null;
-        throw error;
+    if (!pool) {
+      pool = new pg.Pool({
+        connectionString: url.href,
+        ssl: ca ? { ca, rejectUnauthorized: true } : undefined,
+        max: 2,
+        idleTimeoutMillis: 5000,
+        connectionTimeoutMillis: 12000,
       });
+      pool.on("error", () => console.error("Idle database connection closed"));
+    }
+    // Keep credentials and media outside the schemas exposed by Supabase's REST API.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(492027)");
+      await client.query("CREATE SCHEMA IF NOT EXISTS lockin");
+      await client.query("REVOKE ALL ON SCHEMA lockin FROM PUBLIC");
+      await client.query("SET LOCAL search_path TO lockin");
+      await client.query(schema);
+      verifySingleSquad((await client.query(squadCount)).rows[0]);
+      for (const [table, column, type] of columns) {
+        await client.query(
+          `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type}`,
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   } else {
     if (hosted) throw Error("Connect Supabase to this Vercel project");
     const { DatabaseSync } = await import("node:sqlite");
     const dir = process.env.DATA_DIR || "data";
     mkdirSync(dir, { recursive: true });
-    sqlite = new DatabaseSync(dir + "/lock.db");
-    sqlite.exec(
-      "PRAGMA journal_mode=WAL;" + schema.replaceAll("SERIAL", "INTEGER"),
-    );
+    const db = new DatabaseSync(dir + "/lock.db");
+    try {
+      db.exec("PRAGMA journal_mode=WAL; BEGIN");
+      db.exec(schema.replaceAll("SERIAL", "INTEGER"));
+      verifySingleSquad(db.prepare(squadCount).get());
+      for (const [table, column, type] of columns) {
+        const existing = db.prepare(`PRAGMA table_info(${table})`).all();
+        if (!existing.some((item) => item.name === column))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      }
+      db.exec("COMMIT");
+      sqlite = db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   }
 }
 let localQueue = Promise.resolve();
@@ -110,7 +162,7 @@ export async function database(write, fn) {
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL search_path TO lockin");
-    // Serialize the four friends' writes, including the final invite slot and profile edits.
+    // Serialize community writes, including friend requests and profile edits.
     if (write) await client.query("SELECT pg_advisory_xact_lock(492028)");
     const query = async (sql, ...args) => {
       let index = 0;
