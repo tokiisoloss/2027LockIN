@@ -17,6 +17,7 @@ import {
   score,
   shareFitness,
   shareCalories,
+  shift,
 } from "./model.js";
 import { database, DatabaseUnavailable, community } from "./database.js";
 import {
@@ -381,6 +382,24 @@ function route(handler) {
         if (!result.photo) return res.sendStatus(404);
         return res.type("jpeg").send(Buffer.from(result.photo));
       }
+      if (result.memoRequest) {
+        if (!result.memo) return res.sendStatus(404);
+        const audio = Buffer.from(result.memo);
+        res.set("Accept-Ranges", "bytes");
+        res.set("X-Content-Type-Options", "nosniff");
+        res.type(result.mime);
+        const ranges = req.range(audio.length);
+        if (ranges === -1) {
+          res.set("Content-Range", "bytes */" + audio.length);
+          return res.sendStatus(416);
+        }
+        if (ranges?.type === "bytes" && ranges.length === 1) {
+          const { start, end } = ranges[0];
+          res.set("Content-Range", `bytes ${start}-${end}/${audio.length}`);
+          return res.status(206).send(audio.subarray(start, end + 1));
+        }
+        return res.send(audio);
+      }
       if (result.sid)
         res.cookie("sid", result.sid, {
           maxAge: result.maxAge,
@@ -442,6 +461,54 @@ app.get(
   "/api/state",
   route(async (query, u) => ({ data: await state(query, u) })),
 );
+function journalDayStart(date, zone) {
+  // Find the first instant of the local date, including daylight-saving changes.
+  const guess = Date.parse(date);
+  const format = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    dateStyle: "short",
+  });
+  let low = guess - 86400000;
+  let high = guess + 86400000;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (format.format(mid) < date) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+const memoTypes = {
+  "audio/webm": (bytes) =>
+    bytes.subarray(0, 4).equals(Buffer.from("1a45dfa3", "hex")),
+  "audio/ogg": (bytes) => bytes.toString("ascii", 0, 4) === "OggS",
+  "audio/mp4": (bytes) => bytes.toString("ascii", 4, 8) === "ftyp",
+};
+const memoLimit = 1536 * 1024;
+
+app.get(
+  "/api/journal-audio/:id",
+  route(async (query, user, req) => {
+    const id = Number(req.params.id);
+    if (
+      !user ||
+      viewingChat(user) ||
+      !Number.isInteger(id) ||
+      id < 1 ||
+      id > 2147483647
+    )
+      return { memoRequest: true };
+    const [entry] = await query(
+      `SELECT entry.memo, entry.memo_type FROM journal_entries entry
+       JOIN users author ON author.id=entry.uid
+       WHERE entry.id=? AND (entry.uid=? OR (entry.visibility='shared' AND author.squad=?))`,
+      id,
+      user.id,
+      user.squad,
+    );
+    return { memoRequest: true, memo: entry?.memo, mime: entry?.memo_type };
+  }),
+);
 app.get(
   "/api/journal",
   route(async (query, user, req) => {
@@ -458,13 +525,30 @@ app.get(
       scope === "mine"
         ? "entry.uid=?"
         : "entry.visibility='shared' AND author.squad=?";
+    const params = [scope === "mine" ? user.id : user.squad, before];
+    const date = req.query.date;
+    if (date !== undefined) {
+      check(
+        typeof date === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+          Number.isFinite(Date.parse(date)) &&
+          shift(date, 0) === date,
+        "Choose a valid date",
+      );
+      const zone = JSON.parse(user.profile).zone;
+      params.push(
+        journalDayStart(date, zone),
+        journalDayStart(shift(date, 1), zone),
+      );
+    }
     const rows = await query(
-      `SELECT entry.id,entry.uid,entry.title,entry.body,entry.visibility,entry.created,entry.updated,author.profile
+      `SELECT entry.id,entry.uid,entry.title,entry.body,entry.visibility,entry.created,entry.updated,
+        entry.memo IS NOT NULL AS has_memo,author.profile
        FROM journal_entries entry JOIN users author ON author.id=entry.uid
        WHERE ${filter} AND entry.id<CAST(? AS BIGINT)
+       ${date !== undefined ? "AND entry.created>=? AND entry.created<?" : ""}
        ORDER BY entry.id DESC LIMIT 31`,
-      scope === "mine" ? user.id : user.squad,
-      before,
+      ...params,
     );
     return {
       data: {
@@ -490,7 +574,7 @@ app.post(
       "Exit delegated chat access before using the journal",
     );
     check(req.is("application/json"), "Use JSON");
-    const { action, id, title, body, visibility } = req.body;
+    const { action, id, title, body, visibility, memo } = req.body;
     check(
       ["create", "edit", "delete"].includes(action),
       "Invalid journal action",
@@ -510,31 +594,76 @@ app.post(
       visibility === "private" || visibility === "shared",
       "Choose who can see the entry",
     );
-    const heading = title === "" ? "" : clean(title, 100);
-    const content = clean(body, 8000);
+    const heading =
+      typeof title === "string" && !title.trim() ? "" : clean(title, 100);
+    check(
+      typeof body === "string" && body.length <= 8000,
+      "Keep text under 8,000 characters",
+    );
+    const content = body.trim();
+    let audio = null;
+    let mime = null;
+    if (memo) {
+      const supports = Object.hasOwn(memoTypes, memo.type);
+      check(
+        supports &&
+          typeof memo.data === "string" &&
+          memo.data.length <= (memoLimit * 4) / 3,
+        "Record a supported memo under 1.5 MB",
+      );
+      audio = Buffer.from(memo.data, "base64");
+      check(
+        audio.length <= memoLimit && memoTypes[memo.type](audio),
+        "Invalid voice recording",
+      );
+      mime = memo.type;
+      const [usage] = await query(
+        "SELECT COALESCE(sum(length(memo)),0) AS bytes FROM journal_entries",
+      );
+      check(
+        Number(usage.bytes) + audio.length <= 100000000,
+        "Voice memo storage is full",
+      );
+    }
+    const keepMemo = action === "edit" && memo === undefined;
+    if (!content && !audio) {
+      const [existing] = keepMemo
+        ? await query(
+            "SELECT id FROM journal_entries WHERE id=? AND uid=? AND memo IS NOT NULL",
+            id,
+            user.id,
+          )
+        : [];
+      check(existing, "Write an entry or record a voice memo");
+    }
     const time = Date.now();
     const rows =
       action === "create"
         ? await query(
-            "INSERT INTO journal_entries(uid,title,body,visibility,created,updated) VALUES(?,?,?,?,?,?) RETURNING id",
+            "INSERT INTO journal_entries(uid,title,body,visibility,created,updated,memo,memo_type) VALUES(?,?,?,?,?,?,?,?) RETURNING id,created",
             user.id,
             heading,
             content,
             visibility,
             time,
             time,
+            audio,
+            mime,
           )
         : await query(
-            "UPDATE journal_entries SET title=?,body=?,visibility=?,updated=? WHERE id=? AND uid=? RETURNING id",
+            `UPDATE journal_entries SET title=?,body=?,visibility=?,updated=?
+             ${keepMemo ? "" : ",memo=?,memo_type=?"}
+             WHERE id=? AND uid=? RETURNING id,created`,
             heading,
             content,
             visibility,
             time,
+            ...(keepMemo ? [] : [audio, mime]),
             id,
             user.id,
           );
     check(rows.length, "Entry unavailable");
-    return { data: { id: rows[0].id } };
+    return { data: { id: rows[0].id, created: Number(rows[0].created) } };
   }),
 );
 app.get(

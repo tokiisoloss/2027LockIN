@@ -1513,3 +1513,38 @@ main.chat-screen > header {
 .journal-older {
   padding: 8px 0;
 }
+.journal-calendar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+.journal-calendar input {
+  width: auto;
+  flex: 1;
+  max-width: 220px;
+}
+.journal-calendar button {
+  min-height: 40px;
+  min-width: 28px;
+  flex: none;
+}
+.journal-memo {
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+  border-block: 1px solid var(--edge);
+}
+.journal-memo h3 {
+  margin: 0;
+  font:
+    700 14px "Inter Variable",
+    sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.journal audio {
+  display: block;
+  width: min(100%, 420px);
+  margin: 0 0 10px;
+}

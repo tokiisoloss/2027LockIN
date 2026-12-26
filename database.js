@@ -25,10 +25,13 @@ CREATE TABLE IF NOT EXISTS journal_entries(
   body TEXT NOT NULL,
   visibility TEXT NOT NULL CHECK (visibility IN ('private', 'shared')),
   created BIGINT NOT NULL,
-  updated BIGINT NOT NULL
+  updated BIGINT NOT NULL,
+  memo BYTEA,
+  memo_type TEXT
 );
 CREATE INDEX IF NOT EXISTS journal_entries_owner ON journal_entries(uid,id);
 CREATE INDEX IF NOT EXISTS journal_entries_shared ON journal_entries(id) WHERE visibility='shared';
+CREATE INDEX IF NOT EXISTS journal_entries_created ON journal_entries(created,id);
 `;
 export const community = "lockin";
 const squadCount = `SELECT count(*) AS count FROM (
@@ -46,6 +49,8 @@ const columns = [
   ["sessions", "chat_view", "INTEGER DEFAULT 0"],
   ["users", "last_seen", "BIGINT DEFAULT 0"],
   ["users", "photo", "BYTEA"],
+  ["journal_entries", "memo", "BYTEA"],
+  ["journal_entries", "memo_type", "TEXT"],
 ];
 let pool, ready, sqlite;
 export class DatabaseUnavailable extends Error {

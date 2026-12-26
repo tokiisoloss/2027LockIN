@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BookOpen, Lock, Pencil, RefreshCw, UsersRound } from "lucide-react";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Pencil,
+  RefreshCw,
+  UsersRound,
+} from "lucide-react";
+import { day, shift } from "./model.js";
+import { encodeMemo, VoiceMemo } from "./voice-memo.jsx";
 
 const blank = { title: "", body: "", visibility: "private" };
 
@@ -7,6 +17,9 @@ export function Journal({ request, user, preview, signIn }) {
   const [scope, setScope] = useState("mine");
   const [draft, setDraft] = useState(blank);
   const [editing, setEditing] = useState(null);
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [memo, setMemo] = useState(undefined);
+  const [recording, setRecording] = useState(false);
   const [page, setPage] = useState(null);
   const [version, refresh] = useState(0);
   const [error, setError] = useState("");
@@ -18,7 +31,10 @@ export function Journal({ request, user, preview, signIn }) {
     timeStyle: "short",
     timeZone: user.zone,
   });
-  const path = "journal?scope=" + scope;
+  const today = day(user.zone);
+  const selected = selectedDate ?? today;
+  const path = "journal?scope=" + scope + "&date=" + selected;
+  const playable = memo || (memo === undefined && editing?.has_memo);
 
   useEffect(() => {
     if (preview) return;
@@ -54,16 +70,29 @@ export function Journal({ request, user, preview, signIn }) {
   function reset() {
     setDraft(blank);
     setEditing(null);
+    setMemo(undefined);
   }
 
   async function mutate(payload, success) {
-    if (busy) return;
+    if (busy || recording) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await request("journal", payload);
-      if (payload.action !== "delete" || payload.id === editing) reset();
+      await request(
+        "journal",
+        payload.action === "delete"
+          ? payload
+          : {
+              ...payload,
+              memo: await encodeMemo(memo),
+            },
+      );
+      if (payload.action === "create") {
+        setSelectedDate(null);
+        setScope(payload.visibility === "shared" ? scope : "mine");
+      }
+      if (payload.action !== "delete" || payload.id === editing?.id) reset();
       setMessage(success);
       refresh((n) => n + 1);
     } catch (e) {
@@ -97,7 +126,11 @@ export function Journal({ request, user, preview, signIn }) {
           onSubmit={(event) => {
             event.preventDefault();
             mutate(
-              { action: editing ? "edit" : "create", id: editing, ...draft },
+              {
+                action: editing ? "edit" : "create",
+                id: editing?.id,
+                ...draft,
+              },
               draft.visibility === "private"
                 ? "Private entry saved."
                 : "Entry shared with your squad.",
@@ -116,7 +149,6 @@ export function Journal({ request, user, preview, signIn }) {
           <label>
             Entry{" "}
             <textarea
-              required
               rows={5}
               maxLength={8000}
               placeholder="What happened today?"
@@ -124,6 +156,17 @@ export function Journal({ request, user, preview, signIn }) {
               onChange={(e) => setDraft({ ...draft, body: e.target.value })}
             />
           </label>
+          <VoiceMemo
+            memo={memo}
+            existing={
+              editing?.has_memo
+                ? "/api/journal-audio/" + editing.id + "?v=" + editing.updated
+                : null
+            }
+            onChange={setMemo}
+            onActive={setRecording}
+            disabled={busy}
+          />
           <label>
             Who can see this?
             <select
@@ -142,12 +185,15 @@ export function Journal({ request, user, preview, signIn }) {
                 type="button"
                 className="link"
                 onClick={reset}
-                disabled={busy}
+                disabled={busy || recording}
               >
                 Cancel
               </button>
             )}
-            <button className="primary" disabled={busy || !draft.body.trim()}>
+            <button
+              className="primary"
+              disabled={busy || recording || (!draft.body.trim() && !playable)}
+            >
               {editing ? "Save changes" : "Save entry"}
             </button>
           </div>
@@ -160,6 +206,42 @@ export function Journal({ request, user, preview, signIn }) {
         )}
       </section>
       <section>
+        <div className="journal-calendar">
+          <button
+            className="link"
+            aria-label="Previous day"
+            disabled={busy || selected <= "0001-01-01"}
+            onClick={() => setSelectedDate(shift(selected, -1))}
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <input
+            type="date"
+            aria-label="Journal date"
+            value={selected}
+            max={today}
+            disabled={busy}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value && value <= today) setSelectedDate(value);
+            }}
+          />
+          <button
+            className="link"
+            aria-label="Next day"
+            disabled={busy || selected >= today}
+            onClick={() => setSelectedDate(shift(selected, 1))}
+          >
+            <ChevronRight size={20} />
+          </button>
+          <button
+            className="link"
+            disabled={busy || selected === today}
+            onClick={() => setSelectedDate(null)}
+          >
+            Today
+          </button>
+        </div>
         <div className="line journal-tabs">
           <div className="board-toggle" aria-label="Journal entries">
             <button
@@ -195,8 +277,8 @@ export function Journal({ request, user, preview, signIn }) {
         {page?.entries.length === 0 && (
           <p>
             {scope === "mine"
-              ? "You haven’t written any entries yet."
-              : "No shared entries yet."}
+              ? "You haven’t written any entries for this day."
+              : "No shared entries for this day."}
           </p>
         )}
         {page?.entries.map((entry) => (
@@ -221,14 +303,23 @@ export function Journal({ request, user, preview, signIn }) {
               </small>
             </div>
             {entry.title && <h3>{entry.title}</h3>}
-            <p>{entry.body}</p>
+            {entry.body && <p>{entry.body}</p>}
+            {entry.has_memo && (
+              <audio
+                controls
+                preload="none"
+                src={"/api/journal-audio/" + entry.id + "?v=" + entry.updated}
+                aria-label="Play voice memo"
+              />
+            )}
             {entry.uid === user.id && (
               <div className="journal-entry-actions">
                 <button
                   className="link"
-                  disabled={busy}
+                  disabled={busy || recording}
                   onClick={() => {
-                    setEditing(entry.id);
+                    setEditing(entry);
+                    setMemo(undefined);
                     setDraft({
                       title: entry.title,
                       body: entry.body,
@@ -241,7 +332,7 @@ export function Journal({ request, user, preview, signIn }) {
                 </button>
                 <button
                   className="link"
-                  disabled={busy}
+                  disabled={busy || recording}
                   onClick={() => {
                     if (window.confirm("Delete this journal entry?"))
                       mutate(

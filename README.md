@@ -42,6 +42,10 @@ Squad lists completion, the weekly training board, and recent posts. Training lo
 
 Chat holds Everyone, DMs, and groups. Search matches a name or chat. Friends can request, accept, decline, and remove. Groups can be renamed or left. Threads load the latest messages first, with Load earlier messages for older history. Unread counts appear on each chat. The client polls every 4 seconds, or every 1.5 seconds while a thread is open.
 
+## Journal
+
+Find Journal under More on mobile. Entries are timestamped when saved and the date picker uses the account’s timezone. Record a voice memo for up to two minutes on a supported browser with microphone permission. You can save the recording by itself or add text. Private entries and voice memos are visible only to the author. Shared entries and their recordings appear in Squad journal.
+
 ## Notifications
 
 Members opt in per device from the bell → Activity. Alerts cover squad posts, replies, nudges, friend requests, DMs, group messages, and typing. Everyone typing alerts go to friends only, with a 3-minute cooldown. Person alerts show the member’s name.
