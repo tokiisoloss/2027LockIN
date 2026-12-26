@@ -32,7 +32,7 @@ Optional server-only variables:
 
 ## Daily use
 
-Today is the home screen. Default habits are Gym session, Deep work, Stick to diet, Water, Daily steps, Cardio, Read, and Sleep. Members can add, edit, schedule, and archive habits. Logging works for today, and for yesterday until 10:00 in the signup timezone. Numeric habits use steppers. Daily steps stay manual; Import steps accepts lines of `date, steps` for optional health or phone exports.
+Today is the home screen. Default habits are Gym session, Deep work, Stick to diet, Water, Daily steps, Cardio, Read, and Sleep. Members can add, edit, schedule, and archive habits. Use Log yesterday for unfinished habits until 10:00 in the signup timezone. Numeric habits use steppers. Daily steps stay manual; Import steps under Progress accepts lines of `date, steps` for optional health or phone exports.
 
 The first challenge window is 1 January through 30 June 2027. Habits continue after that.
 

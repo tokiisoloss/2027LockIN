@@ -1347,6 +1347,15 @@ function App() {
       {user.timer ? "Timer running" : "Focus timer"}
     </button>
   );
+  const yesterday = shift(user.date, -1);
+  const yesterdayOpen = canLogDate(user, yesterday);
+  const yesterdayScore = score(user, yesterday);
+  const yesterdayButton =
+    yesterdayOpen && yesterdayScore.done < yesterdayScore.total ? (
+      <button className="link" onClick={() => open("Yesterday")}>
+        Log yesterday
+      </button>
+    ) : null;
   const postsForm = (
     <form
       key={tab}
@@ -1566,46 +1575,9 @@ function App() {
                   {habitButton}
                 </div>
                 {habits(user)}
-                {user.id === me && (
-                  <details className="steps-import">
-                    <summary>Import steps</summary>
-                    <p>
-                      Paste one day per line as date, steps. Manual steppers
-                      stay available.
-                    </p>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const rows = e.target.rows.value
-                          .split(/\n+/)
-                          .map((line) => line.trim())
-                          .filter(Boolean)
-                          .map((line) => {
-                            const [date, steps] = line.split(/[,\s]+/);
-                            return { date, steps: Number(steps) };
-                          });
-                        save({ action: "steps-import", rows });
-                      }}
-                    >
-                      <textarea
-                        name="rows"
-                        rows="4"
-                        placeholder={user.date + ", 8421"}
-                      />
-                      <button className="primary">Import steps</button>
-                    </form>
-                  </details>
-                )}
-                {canLogDate(user, shift(user.date, -1)) && (
-                  <>
-                    <div className="line">
-                      <h2>Yesterday until 10:00</h2>
-                    </div>
-                    {habits(user, false, shift(user.date, -1), true)}
-                  </>
-                )}
-                <div className="line">
+                <div className="line habit-actions">
                   {timerButton}
+                  {yesterdayButton}
                   <button onClick={() => open("Schedule")}>
                     Manage schedule
                   </button>
@@ -1675,6 +1647,32 @@ function App() {
               / 181 days
             </p>
             <h2>{streak} day streak</h2>
+            <details className="steps-import">
+              <summary>Import steps</summary>
+              <p>Enter one day per line as date, steps.</p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const rows = e.target.rows.value
+                    .split(/\n+/)
+                    .map((line) => line.trim())
+                    .filter(Boolean)
+                    .map((line) => {
+                      const [date, steps] = line.split(/[,\s]+/);
+                      return { date, steps: Number(steps) };
+                    });
+                  save({ action: "steps-import", rows });
+                }}
+              >
+                <textarea
+                  aria-label="Dates and step counts"
+                  name="rows"
+                  rows="4"
+                  placeholder={user.date + ", 8421"}
+                />
+                <button className="primary">Import steps</button>
+              </form>
+            </details>
             {days
               .filter((d) => d.total)
               .map((d) => (
@@ -2255,13 +2253,22 @@ function App() {
               </button>
             </div>
             {habits(user, false, user.date, true)}
-            {canLogDate(user, shift(user.date, -1)) && (
-              <>
-                <p>Yesterday is still open until 10:00.</p>
-                {habits(user, false, shift(user.date, -1), true)}
-              </>
-            )}
+            {yesterdayButton}
           </>,
+        )}
+      {modal === "Yesterday" &&
+        dialog(
+          "Yesterday’s habits",
+          yesterdayOpen ? (
+            <>
+              <p>
+                Log unfinished habits until 10 a.m. in your account’s timezone.
+              </p>
+              {habits(user, false, yesterday, true)}
+            </>
+          ) : (
+            <p>Yesterday’s logging window closed at 10 a.m.</p>
+          ),
         )}
       {modal === "Focus timer" &&
         dialog(
