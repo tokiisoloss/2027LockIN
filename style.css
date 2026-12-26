@@ -1551,3 +1551,98 @@ main.chat-screen > header {
   width: min(100%, 420px);
   margin: 0 0 10px;
 }
+
+.tracker {
+  display: grid;
+  gap: 18px;
+  max-width: 960px;
+}
+.tracker-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.tracker-title {
+  flex-wrap: wrap;
+}
+.tracker-title span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tracker-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 10px;
+}
+.tracker-metric {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #1b212c;
+}
+.tracker-metric strong {
+  display: block;
+  padding: 0;
+  font:
+    700 22px "Inter Variable",
+    sans-serif;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.tracker-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.tracker-filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+.tracker-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+  margin-top: 8px;
+}
+.tracker-row > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tracker-row small {
+  display: block;
+  margin-top: 4px;
+}
+.tracker-row > b {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.tracker-row button {
+  flex: none;
+  width: 34px;
+  min-height: 40px;
+}
+.tracker-income {
+  color: #78d9a0;
+}
+@media (max-width: 700px) {
+  .tracker-columns {
+    grid-template-columns: 1fr;
+  }
+  .tracker-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

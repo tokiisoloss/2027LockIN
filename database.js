@@ -41,6 +41,33 @@ CREATE TABLE IF NOT EXISTS journal_memo_chunks(
   PRIMARY KEY(uid,upload,part)
 );
 CREATE INDEX IF NOT EXISTS journal_memo_chunks_created ON journal_memo_chunks(created);
+CREATE TABLE IF NOT EXISTS body_measurements(
+  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  measured_on TEXT NOT NULL,
+  weight DOUBLE PRECISION NOT NULL,
+  body_fat DOUBLE PRECISION,
+  waist DOUBLE PRECISION,
+  PRIMARY KEY(uid,measured_on)
+);
+CREATE TABLE IF NOT EXISTS finance_months(
+  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  budget BIGINT,
+  savings BIGINT,
+  PRIMARY KEY(uid,month,currency)
+);
+CREATE TABLE IF NOT EXISTS finance_entries(
+  id SERIAL PRIMARY KEY,
+  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  entered_on TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+  amount BIGINT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS finance_entries_owner ON finance_entries(uid,currency,entered_on,id);
 `;
 export const community = "lockin";
 const squadCount = `SELECT count(*) AS count FROM (

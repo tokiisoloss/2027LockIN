@@ -32,6 +32,7 @@ import {
   Minus,
   Lock,
   Trophy,
+  Wallet,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "@fontsource/barlow-condensed/latin-800-italic.css";
@@ -56,6 +57,7 @@ import {
 import { CalorieLog } from "./calories.jsx";
 import { ChatApp } from "./chat.jsx";
 import { Journal } from "./journal.jsx";
+import { BodyComposition, Finance, TrackerSignIn } from "./trackers.jsx";
 import {
   PushSettings,
   disablePushDevice,
@@ -91,6 +93,8 @@ const tabs = {
   Chat: MessageCircle,
   Progress: ChartNoAxesColumn,
   Journal: BookOpen,
+  "Body composition": Activity,
+  Finance: Wallet,
   Training: Dumbbell,
   Meals: Salad,
   Dilemmas: MessagesSquare,
@@ -1518,7 +1522,7 @@ function App() {
               {tab}
               <em>.</em>
             </h1>
-            {tab !== "Journal" && (
+            {!["Journal", "Body composition", "Finance"].includes(tab) && (
               <button className="primary" onClick={() => open("Check in")}>
                 <Plus />
                 Check in
@@ -1753,6 +1757,18 @@ function App() {
             signIn={() => open("Sign in")}
           />
         )}
+        {tab === "Body composition" &&
+          (preview ? (
+            <TrackerSignIn heading={tab} signIn={() => open("Sign in")} />
+          ) : (
+            <BodyComposition key={me} request={api} user={user} />
+          ))}
+        {tab === "Finance" &&
+          (preview ? (
+            <TrackerSignIn heading={tab} signIn={() => open("Sign in")} />
+          ) : (
+            <Finance key={me} request={api} user={user} />
+          ))}
         {tab === "Meals" && <CalorieLog user={user} save={save} />}
         {topics.includes(tab) && tab !== "Chat" && tab !== "Training" && (
           <section>

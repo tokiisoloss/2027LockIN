@@ -27,6 +27,7 @@ import {
   isPushEndpoint,
 } from "./push.js";
 import { waitUntil } from "@vercel/functions";
+import { readTracker, writeTracker } from "./tracker-data.js";
 const app = express();
 export default app;
 // Users with a timed test still sending, so a double tap cannot stack bursts.
@@ -184,6 +185,7 @@ if (hosted) app.set("trust proxy", 1);
 app.use("/api/auth", rateLimit({ windowMs: 60000, limit: 25 }));
 app.use("/api/save", rateLimit({ windowMs: 60000, limit: 180 }));
 app.use("/api/journal", rateLimit({ windowMs: 60000, limit: 90 }));
+app.use("/api/trackers", rateLimit({ windowMs: 60000, limit: 90 }));
 app.use(express.json({ limit: "4mb" }));
 async function state(query, user) {
   if (!user) return null;
@@ -460,6 +462,28 @@ function route(handler) {
 app.get(
   "/api/state",
   route(async (query, u) => ({ data: await state(query, u) })),
+);
+app.get(
+  "/api/trackers",
+  route(async (query, user, req) => {
+    check(
+      user && !viewingChat(user),
+      "Sign in to your own account to view this tracker",
+    );
+    return { data: await readTracker(query, user, req.query) };
+  }),
+);
+app.post(
+  "/api/trackers",
+  route(async (query, user, req) => {
+    check(
+      user && !viewingChat(user),
+      "Sign in to your own account to update this tracker",
+    );
+    check(req.is("application/json"), "Use JSON");
+    await writeTracker(query, user, req.body);
+    return { data: { saved: true } };
+  }),
 );
 function journalDayStart(date, zone) {
   // Find the first instant of the local date, including daylight-saving changes.
@@ -1067,6 +1091,9 @@ app.post(
       await query("DELETE FROM posts WHERE uid=?", id);
       await query("DELETE FROM journal_entries WHERE uid=?", id);
       await query("DELETE FROM journal_memo_chunks WHERE uid=?", id);
+      await query("DELETE FROM body_measurements WHERE uid=?", id);
+      await query("DELETE FROM finance_entries WHERE uid=?", id);
+      await query("DELETE FROM finance_months WHERE uid=?", id);
       await query("DELETE FROM users WHERE id=?", id);
       return { logout: true, data: null };
     }

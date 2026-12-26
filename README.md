@@ -46,6 +46,12 @@ Chat holds Everyone, DMs, and groups. Search matches a name or chat. Friends can
 
 Find Journal under More on mobile. Entries are timestamped when saved and the date picker uses the account’s timezone. Record a voice memo on a supported browser with microphone permission. Recordings have a 24 MiB file size limit. You can save the recording by itself or add text. Private entries and voice memos are visible only to the author. Shared entries and their recordings appear in Squad journal.
 
+## Private trackers
+
+On phones, open More, then Body composition or Finance. Body composition records one measurement per date, with weight in kilograms and optional body fat percentage and waist in centimetres. Estimated lean mass uses the body fat percentage you enter.
+
+Finance uses manual entries. Set a spending budget and savings balance for the selected month and currency, then add income or expenses. The budget remaining is the spending budget minus expenses. Each currency has separate totals. Both trackers are visible only to the signed-in account holder in the app.
+
 ## Notifications
 
 Members opt in per device from the bell → Activity. Alerts cover squad posts, replies, nudges, friend requests, DMs, group messages, and typing. Everyone typing alerts go to friends only, with a 3-minute cooldown. Person alerts show the member’s name.
