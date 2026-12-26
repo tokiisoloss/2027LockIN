@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS typing(chat INTEGER,uid INTEGER,until BIGINT,PRIMARY 
 CREATE TABLE IF NOT EXISTS friendships(a INTEGER,b INTEGER,status TEXT,requested_by INTEGER,created BIGINT,PRIMARY KEY(a,b));
 CREATE TABLE IF NOT EXISTS typing_alerts(uid INTEGER,chat INTEGER,time BIGINT,PRIMARY KEY(uid,chat));
 CREATE TABLE IF NOT EXISTS chat_reads(uid INTEGER,chat INTEGER,last_id INTEGER,PRIMARY KEY(uid,chat));
+CREATE TABLE IF NOT EXISTS journal_entries(
+  id SERIAL PRIMARY KEY,
+  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  visibility TEXT NOT NULL CHECK (visibility IN ('private', 'shared')),
+  created BIGINT NOT NULL,
+  updated BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_entries_owner ON journal_entries(uid,id);
+CREATE INDEX IF NOT EXISTS journal_entries_shared ON journal_entries(id) WHERE visibility='shared';
 `;
 export const community = "lockin";
 const squadCount = `SELECT count(*) AS count FROM (

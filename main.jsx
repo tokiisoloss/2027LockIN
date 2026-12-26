@@ -55,6 +55,7 @@ import {
 } from "./model";
 import { CalorieLog } from "./calories.jsx";
 import { ChatApp } from "./chat.jsx";
+import { Journal } from "./journal.jsx";
 import {
   PushSettings,
   disablePushDevice,
@@ -89,6 +90,7 @@ const tabs = {
   Squad: UsersRound,
   Chat: MessageCircle,
   Progress: ChartNoAxesColumn,
+  Journal: BookOpen,
   Training: Dumbbell,
   Meals: Salad,
   Dilemmas: MessagesSquare,
@@ -1516,10 +1518,12 @@ function App() {
               {tab}
               <em>.</em>
             </h1>
-            <button className="primary" onClick={() => open("Check in")}>
-              <Plus />
-              Check in
-            </button>
+            {tab !== "Journal" && (
+              <button className="primary" onClick={() => open("Check in")}>
+                <Plus />
+                Check in
+              </button>
+            )}
           </div>
         )}
         {!preview && setup && tab !== "Chat" && (
@@ -1739,6 +1743,15 @@ function App() {
               )}
             </section>
           </div>
+        )}
+        {tab === "Journal" && (
+          <Journal
+            key={me}
+            request={api}
+            user={user}
+            preview={preview}
+            signIn={() => open("Sign in")}
+          />
         )}
         {tab === "Meals" && <CalorieLog user={user} save={save} />}
         {topics.includes(tab) && tab !== "Chat" && tab !== "Training" && (

@@ -1458,3 +1458,58 @@ main.chat-screen > header {
     overflow-wrap: anywhere;
   }
 }
+
+.journal {
+  display: grid;
+  gap: 18px;
+  max-width: 760px;
+}
+.journal-preview {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.journal-preview p {
+  margin: 0 0 8px;
+}
+.journal textarea {
+  resize: vertical;
+}
+.journal-actions {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+.journal-entry {
+  display: block;
+}
+.journal-meta {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.journal-visibility,
+.journal-entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.journal-entry-actions {
+  gap: 18px;
+}
+.journal-entry h3 {
+  font:
+    700 17px "Inter Variable",
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  margin: 0 0 6px;
+}
+.journal-entry p {
+  color: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0 0 8px;
+}
+.journal-older {
+  padding: 8px 0;
+}

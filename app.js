@@ -182,6 +182,7 @@ async function photoRoom(query, extra) {
 if (hosted) app.set("trust proxy", 1);
 app.use("/api/auth", rateLimit({ windowMs: 60000, limit: 25 }));
 app.use("/api/save", rateLimit({ windowMs: 60000, limit: 180 }));
+app.use("/api/journal", rateLimit({ windowMs: 60000, limit: 90 }));
 app.use(express.json({ limit: "4mb" }));
 async function state(query, user) {
   if (!user) return null;
@@ -440,6 +441,101 @@ function route(handler) {
 app.get(
   "/api/state",
   route(async (query, u) => ({ data: await state(query, u) })),
+);
+app.get(
+  "/api/journal",
+  route(async (query, user, req) => {
+    check(user, "Sign in to read the journal");
+    check(
+      !viewingChat(user),
+      "Exit delegated chat access before using the journal",
+    );
+    const scope = req.query.scope ?? "mine";
+    check(scope === "mine" || scope === "shared", "Invalid journal view");
+    const before = Number(req.query.before ?? 2147483648);
+    check(Number.isSafeInteger(before) && before > 0, "Invalid journal page");
+    const filter =
+      scope === "mine"
+        ? "entry.uid=?"
+        : "entry.visibility='shared' AND author.squad=?";
+    const rows = await query(
+      `SELECT entry.id,entry.uid,entry.title,entry.body,entry.visibility,entry.created,entry.updated,author.profile
+       FROM journal_entries entry JOIN users author ON author.id=entry.uid
+       WHERE ${filter} AND entry.id<CAST(? AS BIGINT)
+       ORDER BY entry.id DESC LIMIT 31`,
+      scope === "mine" ? user.id : user.squad,
+      before,
+    );
+    return {
+      data: {
+        entries: rows
+          .slice(0, 30)
+          .map(({ profile, created, updated, ...entry }) => ({
+            ...entry,
+            author: JSON.parse(profile).name,
+            created: Number(created),
+            updated: Number(updated),
+          })),
+        next: rows.length > 30 ? rows[29].id : null,
+      },
+    };
+  }),
+);
+app.post(
+  "/api/journal",
+  route(async (query, user, req) => {
+    check(user, "Sign in to write an entry");
+    check(
+      !viewingChat(user),
+      "Exit delegated chat access before using the journal",
+    );
+    check(req.is("application/json"), "Use JSON");
+    const { action, id, title, body, visibility } = req.body;
+    check(
+      ["create", "edit", "delete"].includes(action),
+      "Invalid journal action",
+    );
+    if (action !== "create")
+      check(Number.isSafeInteger(id) && id > 0, "Invalid entry");
+    if (action === "delete") {
+      const rows = await query(
+        "DELETE FROM journal_entries WHERE id=? AND uid=? RETURNING id",
+        id,
+        user.id,
+      );
+      check(rows.length, "Entry unavailable");
+      return { data: { id } };
+    }
+    check(
+      visibility === "private" || visibility === "shared",
+      "Choose who can see the entry",
+    );
+    const heading = title === "" ? "" : clean(title, 100);
+    const content = clean(body, 8000);
+    const time = Date.now();
+    const rows =
+      action === "create"
+        ? await query(
+            "INSERT INTO journal_entries(uid,title,body,visibility,created,updated) VALUES(?,?,?,?,?,?) RETURNING id",
+            user.id,
+            heading,
+            content,
+            visibility,
+            time,
+            time,
+          )
+        : await query(
+            "UPDATE journal_entries SET title=?,body=?,visibility=?,updated=? WHERE id=? AND uid=? RETURNING id",
+            heading,
+            content,
+            visibility,
+            time,
+            id,
+            user.id,
+          );
+    check(rows.length, "Entry unavailable");
+    return { data: { id: rows[0].id } };
+  }),
 );
 app.get(
   "/api/photo/:id",
@@ -723,11 +819,15 @@ app.post(
         }
       }
       await query("DELETE FROM posts WHERE uid=?", id);
+      await query("DELETE FROM journal_entries WHERE uid=?", id);
       await query("DELETE FROM users WHERE id=?", id);
       return { logout: true, data: null };
     }
     if (b.action === "chat-unlock") {
-      check(canPostAs(u), "Delegated chat access is unavailable for this account");
+      check(
+        canPostAs(u),
+        "Delegated chat access is unavailable for this account",
+      );
       check(
         chatAccessPassword &&
           typeof b.password === "string" &&
@@ -739,7 +839,10 @@ app.post(
       return { data: await state(query, u) };
     }
     if (b.action === "chat-lock") {
-      check(canPostAs(u), "Delegated chat access is unavailable for this account");
+      check(
+        canPostAs(u),
+        "Delegated chat access is unavailable for this account",
+      );
       await query(
         "UPDATE sessions SET chat_unlock=0, chat_view=0 WHERE token=?",
         sid,
@@ -749,7 +852,10 @@ app.post(
       return { data: await state(query, u) };
     }
     if (b.action === "chat-view") {
-      check(canPostAs(u), "Delegated chat access is unavailable for this account");
+      check(
+        canPostAs(u),
+        "Delegated chat access is unavailable for this account",
+      );
       check(Number(u.chat_unlock), "Enter the password first");
       const id = Number(b.id) || 0;
       if (id) {
