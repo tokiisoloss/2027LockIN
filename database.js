@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS journal_entries(
 CREATE INDEX IF NOT EXISTS journal_entries_owner ON journal_entries(uid,id);
 CREATE INDEX IF NOT EXISTS journal_entries_shared ON journal_entries(id) WHERE visibility='shared';
 CREATE INDEX IF NOT EXISTS journal_entries_created ON journal_entries(created,id);
+CREATE TABLE IF NOT EXISTS journal_memo_chunks(
+  uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  upload TEXT NOT NULL,
+  part INTEGER NOT NULL,
+  content BYTEA NOT NULL,
+  created BIGINT NOT NULL,
+  PRIMARY KEY(uid,upload,part)
+);
+CREATE INDEX IF NOT EXISTS journal_memo_chunks_created ON journal_memo_chunks(created);
 `;
 export const community = "lockin";
 const squadCount = `SELECT count(*) AS count FROM (

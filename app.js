@@ -383,22 +383,22 @@ function route(handler) {
         return res.type("jpeg").send(Buffer.from(result.photo));
       }
       if (result.memoRequest) {
-        if (!result.memo) return res.sendStatus(404);
-        const audio = Buffer.from(result.memo);
+        if (!result.size) return res.sendStatus(404);
         res.set("Accept-Ranges", "bytes");
         res.set("X-Content-Type-Options", "nosniff");
-        res.type(result.mime);
-        const ranges = req.range(audio.length);
-        if (ranges === -1) {
-          res.set("Content-Range", "bytes */" + audio.length);
+        if (!result.memo) {
+          res.set("Content-Range", "bytes */" + result.size);
           return res.sendStatus(416);
         }
-        if (ranges?.type === "bytes" && ranges.length === 1) {
-          const { start, end } = ranges[0];
-          res.set("Content-Range", `bytes ${start}-${end}/${audio.length}`);
-          return res.status(206).send(audio.subarray(start, end + 1));
+        res.type(result.mime);
+        if (result.partial) {
+          res.set(
+            "Content-Range",
+            `bytes ${result.start}-${result.end}/${result.size}`,
+          );
+          res.status(206);
         }
-        return res.send(audio);
+        return res.send(Buffer.from(result.memo));
       }
       if (result.sid)
         res.cookie("sid", result.sid, {
@@ -484,7 +484,66 @@ const memoTypes = {
   "audio/ogg": (bytes) => bytes.toString("ascii", 0, 4) === "OggS",
   "audio/mp4": (bytes) => bytes.toString("ascii", 4, 8) === "ftyp",
 };
-const memoLimit = 1536 * 1024;
+const memoChunkSize = 1024 * 1024;
+const memoParts = 24;
+const memoTotalLimit = 100000000;
+const memoUploadPattern = /^[a-f0-9-]{36}$/i;
+
+async function storeMemoChunk(query, user, body) {
+  const { upload, part, data } = body;
+  check(
+    typeof upload === "string" &&
+      memoUploadPattern.test(upload) &&
+      Number.isInteger(part) &&
+      part >= 0 &&
+      part < memoParts &&
+      typeof data === "string" &&
+      data.length <= Math.ceil(memoChunkSize / 3) * 4,
+    "Invalid voice memo upload",
+  );
+  const chunk = Buffer.from(data, "base64");
+  check(
+    chunk.length > 0 && chunk.length <= memoChunkSize,
+    "Invalid voice memo chunk",
+  );
+  const now = Date.now();
+  await query(
+    "DELETE FROM journal_memo_chunks WHERE created<?",
+    now - 86400000,
+  );
+  const [usage] = await query(
+    "SELECT COALESCE(sum(length(content)),0) AS bytes FROM journal_memo_chunks WHERE uid=?",
+    user.id,
+  );
+  const [stored] = await query(
+    "SELECT COALESCE(sum(length(memo)),0) AS bytes FROM journal_entries",
+  );
+  const [previous] = await query(
+    "SELECT length(content) AS bytes FROM journal_memo_chunks WHERE uid=? AND upload=? AND part=?",
+    user.id,
+    upload,
+    part,
+  );
+  const [staged] = await query(
+    "SELECT COALESCE(sum(length(content)),0) AS bytes FROM journal_memo_chunks",
+  );
+  const increment = chunk.length - Number(previous?.bytes || 0);
+  check(
+    Number(usage.bytes) + increment <= 2 * memoParts * memoChunkSize &&
+      Number(staged.bytes) + Number(stored.bytes) + increment <= memoTotalLimit,
+    "Voice memo storage is full",
+  );
+  await query(
+    `INSERT INTO journal_memo_chunks(uid,upload,part,content,created) VALUES(?,?,?,?,?)
+     ON CONFLICT(uid,upload,part) DO UPDATE SET content=excluded.content,created=excluded.created`,
+    user.id,
+    upload,
+    part,
+    chunk,
+    now,
+  );
+  return { data: { part } };
+}
 
 app.get(
   "/api/journal-audio/:id",
@@ -498,15 +557,42 @@ app.get(
       id > 2147483647
     )
       return { memoRequest: true };
+    const readable = `FROM journal_entries entry JOIN users author ON author.id=entry.uid
+      WHERE entry.id=? AND (entry.uid=? OR (entry.visibility='shared' AND author.squad=?))`;
     const [entry] = await query(
-      `SELECT entry.memo, entry.memo_type FROM journal_entries entry
-       JOIN users author ON author.id=entry.uid
-       WHERE entry.id=? AND (entry.uid=? OR (entry.visibility='shared' AND author.squad=?))`,
+      `SELECT length(entry.memo) AS size,entry.memo_type AS mime ${readable}`,
       id,
       user.id,
       user.squad,
     );
-    return { memoRequest: true, memo: entry?.memo, mime: entry?.memo_type };
+    const size = Number(entry?.size || 0);
+    if (!size) return { memoRequest: true };
+    const ranges = req.range(size);
+    const range =
+      ranges?.type === "bytes" && ranges.length === 1 ? ranges[0] : null;
+    if (ranges === -1 || (!range && size > 2 * memoChunkSize))
+      return { memoRequest: true, size };
+    const start = range?.start ?? 0;
+    const end = range
+      ? Math.min(range.end, start + memoChunkSize - 1)
+      : size - 1;
+    const [payload] = await query(
+      `SELECT substr(entry.memo,?,?) AS memo ${readable}`,
+      start + 1,
+      end - start + 1,
+      id,
+      user.id,
+      user.squad,
+    );
+    return {
+      memoRequest: true,
+      size,
+      memo: payload?.memo,
+      mime: entry.mime,
+      start,
+      end,
+      partial: Boolean(range),
+    };
   }),
 );
 app.get(
@@ -543,7 +629,7 @@ app.get(
     }
     const rows = await query(
       `SELECT entry.id,entry.uid,entry.title,entry.body,entry.visibility,entry.created,entry.updated,
-        entry.memo IS NOT NULL AS has_memo,author.profile
+        entry.memo IS NOT NULL AS has_memo,length(entry.memo) AS memo_bytes,author.profile
        FROM journal_entries entry JOIN users author ON author.id=entry.uid
        WHERE ${filter} AND entry.id<CAST(? AS BIGINT)
        ${date !== undefined ? "AND entry.created>=? AND entry.created<?" : ""}
@@ -554,11 +640,12 @@ app.get(
       data: {
         entries: rows
           .slice(0, 30)
-          .map(({ profile, created, updated, ...entry }) => ({
+          .map(({ profile, created, updated, memo_bytes, ...entry }) => ({
             ...entry,
             author: JSON.parse(profile).name,
             created: Number(created),
             updated: Number(updated),
+            memo_bytes: Number(memo_bytes || 0),
           })),
         next: rows.length > 30 ? rows[29].id : null,
       },
@@ -575,6 +662,7 @@ app.post(
     );
     check(req.is("application/json"), "Use JSON");
     const { action, id, title, body, visibility, memo } = req.body;
+    if (action === "memo-chunk") return storeMemoChunk(query, user, req.body);
     check(
       ["create", "edit", "delete"].includes(action),
       "Invalid journal action",
@@ -604,16 +692,39 @@ app.post(
     let audio = null;
     let mime = null;
     if (memo) {
-      const supports = Object.hasOwn(memoTypes, memo.type);
-      check(
-        supports &&
+      check(Object.hasOwn(memoTypes, memo.type), "Unsupported voice recording");
+      if (memo.upload !== undefined) {
+        check(
+          typeof memo.upload === "string" &&
+            memoUploadPattern.test(memo.upload) &&
+            Number.isInteger(memo.parts) &&
+            memo.parts >= 1 &&
+            memo.parts <= memoParts,
+          "Invalid voice memo upload",
+        );
+        const chunks = await query(
+          "SELECT part,content FROM journal_memo_chunks WHERE uid=? AND upload=? AND created>=? ORDER BY part",
+          user.id,
+          memo.upload,
+          Date.now() - 86400000,
+        );
+        check(
+          chunks.length === memo.parts &&
+            chunks.every((chunk, i) => chunk.part === i),
+          "Voice memo upload incomplete. Try saving again.",
+        );
+        audio = Buffer.concat(chunks.map((chunk) => chunk.content));
+      } else {
+        check(
           typeof memo.data === "string" &&
-          memo.data.length <= (memoLimit * 4) / 3,
-        "Record a supported memo under 1.5 MB",
-      );
-      audio = Buffer.from(memo.data, "base64");
+            memo.data.length <= 2 * memoChunkSize,
+          "Invalid voice memo",
+        );
+        audio = Buffer.from(memo.data, "base64");
+      }
       check(
-        audio.length <= memoLimit && memoTypes[memo.type](audio),
+        audio.length <= memoParts * memoChunkSize &&
+          memoTypes[memo.type](audio),
         "Invalid voice recording",
       );
       mime = memo.type;
@@ -621,7 +732,7 @@ app.post(
         "SELECT COALESCE(sum(length(memo)),0) AS bytes FROM journal_entries",
       );
       check(
-        Number(usage.bytes) + audio.length <= 100000000,
+        Number(usage.bytes) + audio.length <= memoTotalLimit,
         "Voice memo storage is full",
       );
     }
@@ -663,6 +774,12 @@ app.post(
             user.id,
           );
     check(rows.length, "Entry unavailable");
+    if (memo?.upload)
+      await query(
+        "DELETE FROM journal_memo_chunks WHERE uid=? AND upload=?",
+        user.id,
+        memo.upload,
+      );
     return { data: { id: rows[0].id, created: Number(rows[0].created) } };
   }),
 );
@@ -949,6 +1066,7 @@ app.post(
       }
       await query("DELETE FROM posts WHERE uid=?", id);
       await query("DELETE FROM journal_entries WHERE uid=?", id);
+      await query("DELETE FROM journal_memo_chunks WHERE uid=?", id);
       await query("DELETE FROM users WHERE id=?", id);
       return { logout: true, data: null };
     }

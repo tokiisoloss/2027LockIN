@@ -1513,6 +1513,9 @@ main.chat-screen > header {
 .journal-older {
   padding: 8px 0;
 }
+.journal-day {
+  margin-bottom: 10px;
+}
 .journal-calendar {
   display: flex;
   align-items: center;

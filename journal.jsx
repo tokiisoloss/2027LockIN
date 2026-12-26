@@ -9,9 +9,13 @@ import {
   UsersRound,
 } from "lucide-react";
 import { day, shift } from "./model.js";
-import { encodeMemo, VoiceMemo } from "./voice-memo.jsx";
+import { uploadMemo, MemoPlayer, VoiceMemo } from "./voice-memo.jsx";
 
 const blank = { title: "", body: "", visibility: "private" };
+const calendarDate = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "full",
+  timeZone: "UTC",
+});
 
 export function Journal({ request, user, preview, signIn }) {
   const [scope, setScope] = useState("mine");
@@ -26,8 +30,8 @@ export function Journal({ request, user, preview, signIn }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useRef(null);
-  const date = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
+  const date = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "full",
     timeStyle: "short",
     timeZone: user.zone,
   });
@@ -85,7 +89,7 @@ export function Journal({ request, user, preview, signIn }) {
           ? payload
           : {
               ...payload,
-              memo: await encodeMemo(memo),
+              memo: await uploadMemo(memo, request),
             },
       );
       if (payload.action === "create") {
@@ -163,6 +167,7 @@ export function Journal({ request, user, preview, signIn }) {
                 ? "/api/journal-audio/" + editing.id + "?v=" + editing.updated
                 : null
             }
+            existingSize={editing?.memo_bytes}
             onChange={setMemo}
             onActive={setRecording}
             disabled={busy}
@@ -206,6 +211,9 @@ export function Journal({ request, user, preview, signIn }) {
         )}
       </section>
       <section>
+        <h2 className="journal-day">
+          {calendarDate.format(new Date(selected + "T12:00:00Z"))}
+        </h2>
         <div className="journal-calendar">
           <button
             className="link"
@@ -305,11 +313,13 @@ export function Journal({ request, user, preview, signIn }) {
             {entry.title && <h3>{entry.title}</h3>}
             {entry.body && <p>{entry.body}</p>}
             {entry.has_memo && (
-              <audio
-                controls
-                preload="none"
-                src={"/api/journal-audio/" + entry.id + "?v=" + entry.updated}
-                aria-label="Play voice memo"
+              <MemoPlayer
+                key={entry.updated}
+                source={
+                  "/api/journal-audio/" + entry.id + "?v=" + entry.updated
+                }
+                size={entry.memo_bytes}
+                label="Play voice memo"
               />
             )}
             {entry.uid === user.id && (

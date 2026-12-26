@@ -6,23 +6,105 @@ const formats = [
   "audio/mp4",
   "audio/ogg;codecs=opus",
 ];
-const maxSeconds = 120;
+const chunkSize = 1024 * 1024;
+const maxMemoBytes = 24 * chunkSize;
+const uploads = new WeakMap();
 
-export function encodeMemo(blob) {
-  if (!blob) return Promise.resolve(blob);
+function base64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(Error("Could not read the voice memo"));
-    reader.onload = () =>
-      resolve({
-        type: blob.type.split(";")[0],
-        data: reader.result.split(",", 2)[1],
-      });
+    reader.onload = () => resolve(reader.result.split(",", 2)[1]);
     reader.readAsDataURL(blob);
   });
 }
 
-export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
+export async function uploadMemo(blob, request) {
+  if (!blob) return blob;
+  if (blob.size > maxMemoBytes) throw Error("The voice memo exceeds 24 MB.");
+  const upload = uploads.get(blob) ?? crypto.randomUUID();
+  uploads.set(blob, upload);
+  const parts = Math.ceil(blob.size / chunkSize);
+  for (let part = 0; part < parts; part++) {
+    const data = await base64(
+      blob.slice(part * chunkSize, (part + 1) * chunkSize),
+    );
+    await request("journal", { action: "memo-chunk", upload, part, data });
+  }
+  return { type: blob.type.split(";")[0], upload, parts };
+}
+
+export function MemoPlayer({ source, size, label }) {
+  const [state, setState] = useState(null);
+  const active = useRef(null);
+  useEffect(
+    () => () => {
+      const load = active.current;
+      load?.abort();
+      if (load?.url) URL.revokeObjectURL(load.url);
+    },
+    [],
+  );
+  if (size <= 2 * chunkSize)
+    return <audio controls preload="none" src={source} aria-label={label} />;
+  if (state?.url) return <audio controls src={state.url} aria-label={label} />;
+
+  async function load() {
+    const controller = new AbortController();
+    active.current = controller;
+    setState({ loading: true });
+    const chunks = [];
+    try {
+      let mediaType;
+      for (let offset = 0; offset < size; offset += chunkSize) {
+        const end = Math.min(offset + chunkSize, size) - 1;
+        const response = await fetch(source, {
+          headers: { Range: `bytes=${offset}-${end}` },
+          signal: controller.signal,
+        });
+        if (
+          response.status !== 206 ||
+          response.headers.get("Content-Range") !==
+            `bytes ${offset}-${end}/${size}`
+        )
+          throw Error(
+            "Could not load this voice memo. Refresh the journal and try again.",
+          );
+        mediaType = response.headers.get("Content-Type");
+        chunks.push(await response.blob());
+      }
+      if (controller.signal.aborted) return;
+      controller.url = URL.createObjectURL(
+        new Blob(chunks, { type: mediaType }),
+      );
+      setState({ url: controller.url });
+    } catch (e) {
+      if (!controller.signal.aborted) setState({ error: e.message });
+    }
+  }
+  return (
+    <div className="journal-memo-load">
+      <button
+        type="button"
+        className="link"
+        onClick={load}
+        disabled={state?.loading}
+      >
+        {state?.loading ? "Loading voice memo…" : "Load voice memo"}
+      </button>
+      {state?.error && <p role="alert">{state.error}</p>}
+    </div>
+  );
+}
+
+export function VoiceMemo({
+  memo,
+  existing,
+  existingSize,
+  onChange,
+  onActive,
+  disabled,
+}) {
   const [status, setStatus] = useState("");
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
@@ -78,8 +160,20 @@ export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
       });
       const chunks = [];
       let failed = false;
+      let bytes = 0;
       recorder.ondataavailable = (event) => {
-        if (event.data.size) chunks.push(event.data);
+        if (!event.data.size) return;
+        chunks.push(event.data);
+        bytes += event.data.size;
+        if (
+          bytes >= maxMemoBytes - 256 * 1024 &&
+          recorder.state === "recording"
+        ) {
+          setError(
+            "Recording reached the file size limit. You can save the memo now.",
+          );
+          recorder.stop();
+        }
       };
       recorder.onerror = () => {
         failed = true;
@@ -97,7 +191,7 @@ export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
           type: (chunks[0]?.type || recorder.mimeType).split(";")[0],
         });
         if (!blob.size) setError("No audio was recorded. Try again.");
-        else if (blob.size > 1536 * 1024)
+        else if (blob.size > maxMemoBytes)
           setError("This recording is too large. Try a shorter memo.");
         else onChange(blob);
       };
@@ -108,9 +202,7 @@ export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
         stream,
         clock: setInterval(() => {
           const elapsed = Math.floor((Date.now() - start) / 1000);
-          setSeconds(Math.min(elapsed, maxSeconds));
-          if (elapsed >= maxSeconds && recorder.state === "recording")
-            recorder.stop();
+          setSeconds(elapsed);
         }, 250),
       };
       setSeconds(0);
@@ -133,11 +225,11 @@ export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
     <div className="journal-memo">
       <h3>Voice memo</h3>
       {source && (
-        <audio
-          controls
-          preload="none"
-          src={source}
-          aria-label="Preview voice memo"
+        <MemoPlayer
+          key={source}
+          source={source}
+          size={memo ? 0 : existingSize}
+          label="Preview voice memo"
         />
       )}
       <div className="journal-entry-actions">
@@ -177,11 +269,11 @@ export function VoiceMemo({ memo, existing, onChange, onActive, disabled }) {
       {status && (
         <small role="status">
           {status === "Recording"
-            ? `Recording · ${seconds}s / ${maxSeconds}s`
+            ? `Recording · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
             : "Waiting for microphone…"}
         </small>
       )}
-      {!status && !source && <small>Up to 2 minutes.</small>}
+
       {error && (
         <p role="alert" className="push-error">
           {error}

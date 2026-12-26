@@ -44,7 +44,7 @@ Chat holds Everyone, DMs, and groups. Search matches a name or chat. Friends can
 
 ## Journal
 
-Find Journal under More on mobile. Entries are timestamped when saved and the date picker uses the account’s timezone. Record a voice memo for up to two minutes on a supported browser with microphone permission. You can save the recording by itself or add text. Private entries and voice memos are visible only to the author. Shared entries and their recordings appear in Squad journal.
+Find Journal under More on mobile. Entries are timestamped when saved and the date picker uses the account’s timezone. Record a voice memo on a supported browser with microphone permission. Recordings have a 24 MiB file size limit. You can save the recording by itself or add text. Private entries and voice memos are visible only to the author. Shared entries and their recordings appear in Squad journal.
 
 ## Notifications
 
